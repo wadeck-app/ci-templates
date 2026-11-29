@@ -7,15 +7,35 @@ Shared CI scripts and templates for all wadeck-app repos. Copy or reference thes
 | Script | Purpose |
 |--------|---------|
 | `scripts/compute-version.sh` | Canonical version string computation. Outputs `version`, `dist_tag`, `is_prerelease`, `tag` to `$GITHUB_OUTPUT`. |
-| `scripts/generate-platform-packages.sh` | Generates one npm package directory per platform in `PLATFORMS` (`<cli>-cli-<platform>`) and a dist package with the JS shim. Run in CI before copying binaries. |
-| `scripts/restore-exec-bits.sh` | Restores the exec bit that `download-artifact` drops. Run before `npm pack` / `npm publish`. |
-| `scripts/smoke-packed.sh` | Packs and installs the CLI into a throwaway prefix on a macOS or Linux runner; fails if a tarball entry lacks the exec bit or `--version` / `--help` fail. |
+| `scripts/generate-dist-package.sh` | **Launcher-less (no Go).** Generates the ONE package `packages/<cli>-cli-dist` (JS shim + `package.json`, no `optionalDependencies`). `PLATFORMS` is required. |
+| `scripts/smoke-packed-dist.sh` | **Launcher-less.** Packs and installs the CLI into a throwaway prefix on a macOS or Linux runner; fails on any native file in the tarball (name or magic bytes), on declared dependencies, or when `--version` / `--help` fail. |
+| `scripts/generate-platform-packages.sh` | Legacy (Go launcher). Generates one npm package directory per platform in `PLATFORMS` (`<cli>-cli-<platform>`) and a dist package with the JS shim. Run in CI before copying binaries. |
+| `scripts/restore-exec-bits.sh` | Legacy (Go launcher). Restores the exec bit that `download-artifact` drops. Run before `npm pack` / `npm publish`. |
+| `scripts/smoke-packed.sh` | Legacy (Go launcher). Packs and installs the CLI plus its platform package; fails if a tarball entry lacks the exec bit or `--version` / `--help` fail. |
 
 ## Templates
 
 | File | Purpose |
 |------|---------|
-| `templates/bin-launcher.js.tmpl` | JS shim of published CLI packages. Placeholders: `{{CLI_NAME}}`, `{{PKG_PREFIX}}`, `{{PLATFORMS}}`. Refuses any host outside `PLATFORMS`; runs `node <bundle>` directly for every command except `start`; only `start` uses the Go launcher (auto-installed, exec bit restored if missing). Every exec failure is printed with its code, path and fix. Logic is `run(deps)` (injectable side effects): consumers unit-test it, see `task/packages/task-cli/src/binShim.unit.test.ts`. |
+| `templates/bin-shim.js.tmpl` | **Launcher-less** JS shim. Placeholders: `{{CLI_NAME}}`, `{{PKG_NAME}}` (full scoped package name), `{{PLATFORMS}}`. Refuses any host outside `PLATFORMS`; runs `node <bundle> <args>` for EVERY command (args as an array, no shell); installs nothing at run time. Logic is `run(deps)` (injectable side effects): consumers unit-test it. |
+| `templates/bin-launcher.js.tmpl` | Legacy shim (Go launcher). JS shim of published CLI packages. Placeholders: `{{CLI_NAME}}`, `{{PKG_PREFIX}}`, `{{PLATFORMS}}`. Refuses any host outside `PLATFORMS`; runs `node <bundle>` directly for every command except `start`; only `start` uses the Go launcher (auto-installed, exec bit restored if missing). Every exec failure is printed with its code, path and fix. Logic is `run(deps)` (injectable side effects): consumers unit-test it, see `task/packages/task-cli/src/binShim.unit.test.ts`. |
+
+## Which template set
+
+| Set | Files | Use when |
+|-----|-------|----------|
+| Launcher-less | `bin-shim.js.tmpl`, `generate-dist-package.sh`, `smoke-packed-dist.sh` | The CLI has no daemon to supervise. One package, no platform package, no native file (the company MDM flags unsigned executables). |
+| Legacy Go launcher | `bin-launcher.js.tmpl`, `generate-platform-packages.sh`, `restore-exec-bits.sh`, `smoke-packed.sh` | The CLI still ships the Go launcher (queue, agent-manager, project, agent-fleet until each migrates). |
+
+Used by: launcher-less `task`; legacy the others. A CLI with a real daemon needs its own supervisor (orchestrator: Node watchdog started from its bundle), not a template.
+
+### Migrating a CLI to the launcher-less set
+
+1. Copy `bin-shim.js.tmpl`, `generate-dist-package.sh`, `smoke-packed-dist.sh` under `ci/`; delete the legacy copies and the launcher build (script, config, workflow step, `singleton-daemon-kit` dependency).
+2. Workflow: `PLATFORMS=<list> bash ci/scripts/generate-dist-package.sh <cli>[:extra]`, copy the bundles into `packages/<cli>-cli-dist/`, `npm pkg set version=...` on that one directory, upload it; smoke job `bash ci/scripts/smoke-packed-dist.sh packages <cli> "$VERSION" <platforms>`; publish that one package only. No exec-bit restore step: `npm install` makes `bin` entries executable and the smoke runs the installed command.
+3. Extra smoke commands: `SMOKE_VERSION_COMMANDS="--version;cli version"`.
+4. Shim tests: render the template with `sed` (delimiter `|`, the package name holds a `/`) and inject `run(deps)`, as `task/packages/task-cli/src/binShim.unit.test.ts` does.
+5. Old installs keep the stale `<cli>-cli-<platform>` packages (and the unsigned exe) until `npm uninstall -g @wadeck-app/<cli>-cli-<platform>`; `npm deprecate` is a manual publish-side step.
 
 ## Usage
 

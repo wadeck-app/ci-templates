@@ -25,7 +25,14 @@
 - A shim failure is never silent: every error prints what failed, the path and the fix.
 - Artifact transfers drop file modes: run `restore-exec-bits.sh` after `download-artifact`, and `smoke-packed.sh` on macOS before publishing.
 
-## Distribution model
+## Launcher-less model (preferred)
+- One package `@<scope>/<cli>-cli`: JS shim + bundles, no platform package, no native file, no `optionalDependencies`.
+- The shim forwards EVERY command to `node <bundle>` with the args as an array (no shell, no command-string rebuilding); it never installs anything at run time and special-cases no command.
+- `{{PKG_NAME}}` is the full scoped name: the scope is never hardcoded in the template.
+- No exec-bit restore step: `npm install` chmods `bin`; `smoke-packed-dist.sh` runs the installed command and fails on any native file in the tarball.
+- A CLI with a daemon supervises it from its own bundle (orchestrator: Node watchdog), never from the shim.
+
+## Distribution model (legacy, Go launcher)
 - Three-layer structure: platform packages (binary, OS+CPU restricted) → dist package (JS launcher + `optionalDependencies`) → extra bundled CJS files.
 - `generate_dist` inlines extra file names into `files[]` in the dist `package.json`.
 - On every platform, commands run `node <bundle>` directly except `start`, which requires the Go launcher to daemonize (Windows launcher is a SUBSYSTEM:WINDOWS GUI binary that swallows stdio).
