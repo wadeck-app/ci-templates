@@ -7,7 +7,7 @@
 
 ## Execution context
 - Scripts target GitHub Actions exclusively; they depend on `$GITHUB_OUTPUT`, `$GITHUB_EVENT_NAME`, `$GITHUB_SHA`, and related env vars.
-- `generate-platform-packages.sh` is CI-only — it has no local execution path.
+- `generate-dist-package.sh` and `verify-dist-package.sh` also run locally (Git Bash, no network): consumers test them on a scratch directory; `smoke-packed-dist.sh` is CI-only (macOS or Linux runner).
 
 ## Platform support
 - Selectable among `win32-x64`, `darwin-arm64`, `darwin-x64`, `linux-x64` via `PLATFORMS`. Linux is x64 only (no `linux-arm64` yet).

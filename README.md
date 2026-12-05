@@ -7,26 +7,22 @@ Shared CI scripts and templates for all wadeck-app repos. Copy or reference thes
 | Script | Purpose |
 |--------|---------|
 | `scripts/compute-version.sh` | Canonical version string computation. Outputs `version`, `dist_tag`, `is_prerelease`, `tag` to `$GITHUB_OUTPUT`. |
-| `scripts/generate-dist-package.sh` | **Launcher-less (no Go).** Generates the ONE package `packages/<cli>-cli-dist` (JS shim + `package.json`, no `optionalDependencies`). `PLATFORMS` is required. |
+| `scripts/generate-dist-package.sh` | **Launcher-less (no Go).** Generates the ONE package `packages/<cli>-cli-dist` (JS shim + `package.json`, no `optionalDependencies`). `PLATFORMS` is required; `NODE_ENGINE` (default `>=24`) is written as `engines.node`; `INJECT_BUNDLE_OVERRIDE=1` see below. |
 | `scripts/verify-dist-package.sh` | **Launcher-less.** Pre-publish gate, any runner, no install: native file (name and magic bytes), version stamped (not `0.0.0*`, equal to the expected one), no `optionalDependencies` (nor `dependencies` unless `ALLOW_DEPENDENCIES=1`), `bin/<cli>.js --version` prints the expected version. Usage: `bash verify-dist-package.sh <package dir> <cli> <expected version>`. |
 | `scripts/smoke-packed-dist.sh` | **Launcher-less.** Packs and installs the CLI into a throwaway prefix on a macOS or Linux runner; fails on any native file in the tarball (name or magic bytes), on declared dependencies, or when `--version` / `--help` fail. |
-| `scripts/generate-platform-packages.sh` | Legacy (Go launcher). Generates one npm package directory per platform in `PLATFORMS` (`<cli>-cli-<platform>`) and a dist package with the JS shim. Run in CI before copying binaries. |
-| `scripts/restore-exec-bits.sh` | Legacy (Go launcher). Restores the exec bit that `download-artifact` drops. Run before `npm pack` / `npm publish`. |
-| `scripts/smoke-packed.sh` | Legacy (Go launcher). Packs and installs the CLI plus its platform package; fails if a tarball entry lacks the exec bit or `--version` / `--help` fail. |
 
 ## Templates
 
 | File | Purpose |
 |------|---------|
 | `templates/bin-shim.js.tmpl` | **Launcher-less** JS shim. Placeholders: `{{CLI_NAME}}`, `{{PKG_NAME}}` (full scoped package name), `{{PLATFORMS}}`, `{{INJECT_BUNDLE_OVERRIDE}}` (generator env `INJECT_BUNDLE_OVERRIDE=1`, default off: the shim sets `LAUNCHER_BUNDLE_OVERRIDE=<own bundle>` in the child environment, see "LAUNCHER_BUNDLE_OVERRIDE" below; an unrendered placeholder means off). Refuses any host outside `PLATFORMS`; runs `node <bundle> <args>` for EVERY command (args as an array, no shell); installs nothing at run time. Logic is `run(deps)` (injectable side effects): consumers unit-test it. |
-| `templates/bin-launcher.js.tmpl` | Legacy shim (Go launcher). JS shim of published CLI packages. Placeholders: `{{CLI_NAME}}`, `{{PKG_PREFIX}}`, `{{PLATFORMS}}`. Refuses any host outside `PLATFORMS`; runs `node <bundle>` directly for every command except `start`; only `start` uses the Go launcher (auto-installed, exec bit restored if missing). Every exec failure is printed with its code, path and fix. Logic is `run(deps)` (injectable side effects): consumers unit-test it, see `task/packages/task-cli/src/binShim.unit.test.ts`. |
 
 ## Which template set
 
 | Set | Files | Use when |
 |-----|-------|----------|
 | Launcher-less | `bin-shim.js.tmpl`, `generate-dist-package.sh`, `smoke-packed-dist.sh` | The CLI has no daemon to supervise. One package, no platform package, no native file (the company MDM flags unsigned executables). |
-| Legacy Go launcher | `bin-launcher.js.tmpl`, `generate-platform-packages.sh`, `restore-exec-bits.sh`, `smoke-packed.sh` | The CLI still ships the Go launcher. Only `agent-fleet-sbx` is left (checked 2026-12-05); remove the set once it migrates. |
+| (removed 2026-12-05) | `bin-launcher.js.tmpl`, `generate-platform-packages.sh`, `restore-exec-bits.sh`, `smoke-packed.sh` | The Go-launcher set is gone from this repo. `agent-fleet-sbx` (a stale working copy on branch `sbx/requirements`, which publishes only from `main`/`integration`) keeps its own copies under `ci/`; migrate it with the steps below, or recover the files from the git history of this repo. |
 
 Who uses what (checked 2026-12-05, local clones of every repo of the org that has a workflow):
 
@@ -38,7 +34,7 @@ Who uses what (checked 2026-12-05, local clones of every repo of the org that ha
 | queue, agent-manager | hand-adapted copies of the shim (queue: non-TTY stdio, in-process `wait`; agent-manager: header, `PLATFORMS` hard-coded, override) and of the generator |
 | machine | own pipeline (`generate-dist-package.mjs`, own `smoke-packed.sh`) |
 | orchestrator, app-core | own scripts; platform packages stay for the tray and supervisor binaries |
-| agent-fleet-sbx | legacy Go set (copies under its `ci/`) |
+| agent-fleet-sbx | stale working copy with the legacy Go set (own copies under its `ci/`; the files were removed from this repo) |
 | wdrive | own forked copies, out of scope |
 
 Every consumer uses only `.github/actions/compute-version@main` from this repo. A CLI with a real daemon needs its own supervisor (orchestrator: Node watchdog started from its bundle), not a template.
@@ -86,38 +82,6 @@ bash ci/scripts/compute-version.sh
 ```
 
 Version format: `YYYY.MM.DD-NNN-<sha8>` (edge) or `<semver>` (stable, via `workflow_dispatch`).
-
-### generate-platform-packages.sh
-
-```bash
-# Single CLI:
-bash ci/scripts/generate-platform-packages.sh flow
-
-# CLI with extra bundled files:
-bash ci/scripts/generate-platform-packages.sh flow:worker.cjs task
-
-# Environment overrides:
-TEMPLATES_DIR=path/to/templates REGISTRY=https://npm.pkg.github.com/ PKG_SCOPE=wadeck-app \
-PLATFORMS=win32-x64,darwin-arm64 PKG_VERSION="$VERSION" \
-  bash ci/scripts/generate-platform-packages.sh flow
-```
-
-Generates under `packages/`: `<cli>-cli-<platform>/` for each platform in `PLATFORMS`, and `<cli>-cli-dist/`. An unknown platform key fails the script.
-
-`PLATFORMS` defaults to `win32-x64,darwin-arm64,darwin-x64` (not `linux-x64`) so existing consumers keep building; set it explicitly in every consumer (the same list for `restore-exec-bits.sh` and `smoke-packed.sh`).
-
-`PKG_VERSION` (the version of the build) pins each platform package in the dist `optionalDependencies`. Without it the range is `latest` (the rule for every internal `@wadeck-app` lib), which resolves the dist-tag and may differ from the build; the script warns. Never use `>=0.0.0-0`: it does not match a prerelease version (every edge build `YYYY.MM.DD-NNN-sha8`), so npm drops the package (no platform package installed, `npm ci` "Missing ... from lock file").
-
-### restore-exec-bits.sh and smoke-packed.sh
-
-```yaml
-- uses: actions/download-artifact@v4
-  with: { name: <cli>-cli-packages, path: packages }
-- run: bash ci/scripts/restore-exec-bits.sh packages <cli> win32-x64,darwin-arm64
-- run: bash ci/scripts/smoke-packed.sh packages <cli> "$VERSION" win32-x64,darwin-arm64   # macOS or Linux runner only
-```
-
-`macos-14` (Apple silicon) runs the smoke job. Make it `continue-on-error` until the runner is proven reliable.
 
 ## Supported platforms
 
