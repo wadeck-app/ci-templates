@@ -39,9 +39,9 @@ Who uses what (checked 2026-12-05, local clones of every repo of the org that ha
 
 Every consumer uses only `.github/actions/compute-version@main` from this repo. A CLI with a real daemon needs its own supervisor (orchestrator: Node watchdog started from its bundle), not a template.
 
-### Unused files (candidates for removal)
+### Removed files (2026-12-05)
 
-`.github/workflows/{build-go-launcher,publish-npm,self-check-gate}.yml` and `.github/actions/publish-platform-packages`: no `uses:` of them in any local clone. GitHub-side: code search is unusable here (it returns nothing even for the known `compute-version` callers), so the workflows of the org repos without a local clone were read by hand: `todo` (plain CI), `wapp` and `herdr-custom-mods` (no workflow folder); `assistant.wadeck.ch-on-infomaniak` (deploy workflows) was not read. Remove them after that last check.
+`.github/workflows/{build-go-launcher,publish-npm,self-check-gate}.yml` and `.github/actions/publish-platform-packages` were removed: no `uses:` of them in any local clone, and the org repos without a local clone were read by hand on GitHub (code search returns nothing here, even for the known `compute-version` callers): `todo`, `wapp`, `herdr-custom-mods` and `assistant.wadeck.ch-on-infomaniak`. The only reference found anywhere is `compute-version`, pinned by commit in `assistant.wadeck.ch-on-infomaniak` (its history must stay intact). Recover the removed files from git history if a caller turns up.
 
 ### LAUNCHER_BUNDLE_OVERRIDE
 
