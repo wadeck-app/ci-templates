@@ -9,12 +9,6 @@ Shared CI scripts and templates for all wadeck-app repos. Copy or reference thes
 | `scripts/compute-version.sh` | Canonical version string computation. Outputs `version`, `dist_tag`, `is_prerelease`, `tag` to `$GITHUB_OUTPUT`. |
 | `scripts/generate-dist-package.sh` | **Launcher-less (no Go).** Generates the ONE package `packages/<cli>-cli-dist` (JS shim + `package.json`, no `optionalDependencies`). `PLATFORMS` is required; `NODE_ENGINE` (default `>=24`) is written as `engines.node`; `INJECT_BUNDLE_OVERRIDE=1` see below. |
 | `scripts/verify-dist-package.sh` | **Launcher-less.** Pre-publish gate, any runner, no install: native file (name and magic bytes), version stamped (not `0.0.0*`, equal to the expected one), no `optionalDependencies` (nor `dependencies` unless `ALLOW_DEPENDENCIES=1`), `bin/<cli>.js --version` prints the expected version. Usage: `bash verify-dist-package.sh <package dir> <cli> <expected version>`. |
-| `scripts/verify-install.sh` | **Post-publish.** Installs `@<scope>/<cli>-cli@<version>` globally in a temp environment (prefix, config, home redirected), checks no platform package or native file, `--version`, `cli self-check`; optional CLI-specific steps (`FUNCTIONAL_STEPS_FILE`) and app-module register/unregister (`APP_MODULE=1`). `CLI_NAME` required, other parameters in the script header. |
-| `scripts/verify-update.sh` | **Post-publish.** Installs the previous published version, `cli update` to `<version>`, `cli rollback`, update again; `APP_MODULE=1` adds the app-module registration checks, `CHECK_ROLLBACK_STATE=1` the update record and blocked-versions checks (needs shared-cli >= 2026.12.6-054 in the CLI). Skips loudly when there is no previous version. |
-| `scripts/verify-lib.sh` | Helpers sourced by the two scripts above (isolation, `run_cli`, retries against a registry that has not indexed yet, annotated failures). Keep it next to them, with `free-port.mjs` and `previous-version.mjs`. |
-| `scripts/previous-version.mjs` | The CalVer version published just before a given one (`npm view <pkg> versions --json` on stdin); prints nothing when there is none. |
-| `scripts/free-port.mjs` | Prints a TCP port nothing listens on (makes "app-core is not running" certain). |
-| `scripts/annotate-failure.mjs` | `<title> <log file>`: prints a GitHub `::error` annotation with the end of the log (the job logs need admin rights); always exits 0 in an `if: failure()` step. |
 | `scripts/smoke-packed-dist.sh` | **Launcher-less.** Packs and installs the CLI into a throwaway prefix on a macOS or Linux runner; fails on any native file in the tarball (name or magic bytes), on declared dependencies, or when `--version` / `--help` fail. |
 
 ## Templates
@@ -68,9 +62,7 @@ One gate for every repo: call `verify-dist-package.sh` in the build job after th
 
 Migration of a repo = replace its inline step with `verify-dist-package.sh`; nothing is changed in other repos from here.
 
-Post-publish gates (`verify-install.sh`, `verify-update.sh`) replace the near-copies of project and agent-manager (`ci/scripts/verify-*.sh`, `annotate-failure.mjs`, `free-port.mjs`, `previous-version.mjs`). Differences the shared version absorbs by parameter: CLI and package name, config folder (`CONFIG_DIR_NAME`, `CONFIG_DIR_ENV`), the CLI's own smoke steps (project: add/list/resolve; agent-manager: status/stop with no daemon, passed as `FUNCTIONAL_STEPS_FILE`), app-module checks, the updater log text. The shared version also keeps agent-manager's stricter native-file check and rollback diagnosis. The flow `smoke-update-rollback.sh` is folded into `verify-update.sh` (`CHECK_ROLLBACK_STATE=1`): same assertions, but in an isolated environment instead of the runner's global install.
-
-Example (project): `CLI_NAME=project APP_MODULE=1 UPDATER_LOG_TEXT="re-registering the project pages" FUNCTIONAL_STEPS_FILE=ci/scripts/project-steps.sh bash ci/scripts/verify-install.sh "$VERSION"`.
+Post-publish gates (install the published version, update from the previous one, roll back, update again) are NOT here: the single home is `@wadeck-app/shared-cli`, folder `ci/verify/` (README with the contract; a CLI calls `bash node_modules/@wadeck-app/shared-cli/ci/verify/verify-update.sh <version>` with a hooks file for its own checks). Decision of the owner, 2026-12-06; the copies that lived here (commit 8dee179) were removed. Example: `task/packages/task-cli/ci/scripts/task-verify-hooks.sh`.
 
 ### Migrating a CLI to the launcher-less set
 

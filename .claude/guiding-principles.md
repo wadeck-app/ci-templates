@@ -4,7 +4,7 @@
 - This repo is the canonical location for all shared CI scripts and templates.
 - Never edit copies in individual repos — update here and propagate manually.
 - Individual repos hold files under `ci/`; those are copies, not sources.
-- `verify-install.sh` / `verify-update.sh` (+ `verify-lib.sh`, `previous-version.mjs`, `free-port.mjs`) are post-publish gates: CI-only, they install from the registry in a temp environment; the CLI name is a parameter (`CLI_NAME`), never hard-coded, and a CLI's own smoke steps come in through `FUNCTIONAL_STEPS_FILE`.
+- Post-publish gates (install, update, rollback) live in `@wadeck-app/shared-cli` `ci/verify/`, not here; this repo holds the pre-publish gate (`verify-dist-package.sh`) and the packed smoke only.
 
 ## Execution context
 - Scripts target GitHub Actions exclusively; they depend on `$GITHUB_OUTPUT`, `$GITHUB_EVENT_NAME`, `$GITHUB_SHA`, and related env vars.
